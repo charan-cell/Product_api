@@ -1,0 +1,80 @@
+version: '3.8'
+
+# =============================================================
+# Docker Compose — Starts both the API and PostgreSQL together
+#
+# Usage:
+#   docker-compose up --build    → build image and start
+#   docker-compose up -d         → start in background (detached)
+#   docker-compose down          → stop and remove containers
+#   docker-compose logs app      → view application logs
+# =============================================================
+
+services:
+
+  # ---------------------------------------------------------
+  # PostgreSQL Database
+  # ---------------------------------------------------------
+  db:
+    image: postgres:16-alpine          # lightweight postgres image
+    container_name: product-db
+    environment:
+      POSTGRES_DB: productdb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"                    # expose to host for DB tools (DBeaver etc.)
+    volumes:
+      - postgres_data:/var/lib/postgresql/data   # data persists across restarts
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql  # run schema on first start
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - product-network
+
+  # ---------------------------------------------------------
+  # Spring Boot Application
+  # ---------------------------------------------------------
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: product-api
+    ports:
+      - "8080:8080"
+    environment:
+      # Database connection — points to the 'db' service above
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: productdb
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+
+      # JWT secret key (change this in production!)
+      JWT_SECRET: 404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970
+
+      # CORS — frontend origins allowed
+      ALLOWED_ORIGINS: http://localhost:3000,http://localhost:4200
+
+    depends_on:
+      db:
+        condition: service_healthy    # wait until PostgreSQL is ready
+    networks:
+      - product-network
+    restart: unless-stopped           # auto-restart on failure
+
+# ---------------------------------------------------------
+# Named Volume — PostgreSQL data survives container restarts
+# ---------------------------------------------------------
+volumes:
+  postgres_data:
+
+# ---------------------------------------------------------
+# Internal Network — services talk to each other privately
+# ---------------------------------------------------------
+networks:
+  product-network:
+    driver: bridge
